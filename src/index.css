@@ -24,3 +24,27 @@ body {
 body {
   font-family: "Pretendard", "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
 }
+
+/* 상단 바 배경색 (다크모드에서도 같은 색을 쓴다) */
+:root {
+  --header-bg: #00704a;
+}
+
+/* iOS 홈 화면 앱 상단 블러 제거.
+   iOS는 화면 맨 위에 고정된 불투명 요소가 있으면 그 색으로 상태 표시줄 영역을 칠하고 블러를 넣지 않는다.
+   background-clip: text라 화면에는 보이지 않고 터치도 막지 않는다.
+   일반 브라우저에서는 스타일이 없는 빈 div(높이 0)라 아무 영향이 없다. */
+@media (display-mode: standalone) {
+  .ios-top-edge {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 11px;
+    background-color: var(--header-bg);
+    background-clip: text;
+    -webkit-background-clip: text;
+    pointer-events: none;
+    z-index: 2147483647;
+  }
+}

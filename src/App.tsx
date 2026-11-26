@@ -1,7 +1,8 @@
 import { useState, useRef, useMemo, useEffect, type ReactNode } from 'react';
-import { Share2, Calendar, Briefcase, RefreshCw, Copy, Check, Users, ClipboardPaste } from 'lucide-react';
+import { Share2, Calendar, CalendarDays, Package, Briefcase, RefreshCw, Copy, Check, Users, ClipboardPaste } from 'lucide-react';
 import GroupScreen from './GroupScreen';
-import { isFirebaseConfigured } from './firebaseConfig';
+import InventoryScreen, { TestBadge } from './InventoryScreen';
+import { isFirebaseConfigured, isTestEnv } from './firebaseConfig';
 import {
   loadMembership, saveMembership, rejoin, subscribeSchedule, pushSchedule, currentUid,
   type Membership,
@@ -690,6 +691,9 @@ export default function App() {
   );
   const [device, setDevice] = useState(getDeviceSize);
 
+  // 하단 탭 — 스케줄 / 재고
+  const [tab, setTab] = useState<'schedule' | 'inventory'>('schedule');
+
   // ── 그룹 공유 ──
   const [view, setView] = useState<'main' | 'group'>('main');
   const [membership, setMembership] = useState<Membership | null>(loadMembership);
@@ -1034,6 +1038,8 @@ export default function App() {
   return (
     // 화면 전체를 세로로 나눠, 헤더는 고정하고 그 아래 영역만 스크롤한다
     <div className="h-[100dvh] flex flex-col bg-[#F7F5EF] overflow-hidden">
+      {/* 두 탭 모두 계속 띄워 두고 보이는 것만 바꾼다 — 탭을 오가도 스크롤 위치와 입력 중인 내용이 남는다 */}
+      <div className={tab === 'schedule' ? 'contents' : 'hidden'}>
       {/* 상단 바 — 스크롤/바운스에 흔들리지 않는 고정 영역 */}
       <header className="bg-[#00704A] text-white shrink-0 z-10">
         <div className="max-w-lg mx-auto px-4 py-2.5 flex items-center gap-2.5">
@@ -1053,6 +1059,7 @@ export default function App() {
               </span>
             </span>
           )}
+          {isTestEnv && <TestBadge />}
         </div>
       </header>
 
@@ -1238,6 +1245,38 @@ export default function App() {
         </div>
         </div>
       </main>
+      </div>
+
+      <div className={tab === 'inventory' ? 'contents' : 'hidden'}>
+        <InventoryScreen />
+      </div>
+
+      {/* 하단 탭 — 홈 인디케이터 영역만큼 아래 여백을 두되, 30px은 덜어 탭을 그만큼 아래로 내린다
+          (홈 화면 앱에서 아래 여백이 너무 길어 보여서). 여백이 없는 환경에서는 0. */}
+      <nav
+        className="shrink-0 bg-white border-t border-[#D4E9E2]"
+        style={{ paddingBottom: 'max(0px, calc(env(safe-area-inset-bottom, 0px) - 30px))' }}
+      >
+        <div className="max-w-lg mx-auto grid grid-cols-2">
+          {([
+            { key: 'schedule', label: '스케줄', Icon: CalendarDays },
+            { key: 'inventory', label: '재고', Icon: Package },
+          ] as const).map(({ key, label, Icon }) => (
+            <button
+              key={key}
+              onClick={() => setTab(key)}
+              aria-current={tab === key ? 'page' : undefined}
+              className={
+                'flex flex-col items-center justify-center gap-0.5 h-14 text-[11px] font-bold transition-colors ' +
+                (tab === key ? 'text-[#00704A]' : 'text-[#8C9A93]')
+              }
+            >
+              <Icon className="w-[22px] h-[22px]" strokeWidth={tab === key ? 2.4 : 2} />
+              {label}
+            </button>
+          ))}
+        </div>
+      </nav>
     </div>
   );
 }

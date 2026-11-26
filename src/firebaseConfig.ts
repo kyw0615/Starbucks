@@ -17,6 +17,9 @@ export const firebaseConfig = {
   appId: '1:768597364913:web:26fe9d9ed568ec44e79290',
 };
 
+// 테스트 서버(npm run dev:test)는 실제 그룹 데이터를 건드리지 않도록 Firebase를 끈다
+export const isTestEnv = import.meta.env.MODE === 'test';
+
 // databaseURL과 apiKey가 있어야 실시간 공유 기능이 켜진다
 export const isFirebaseConfigured =
-  Boolean(firebaseConfig.apiKey) && Boolean(firebaseConfig.databaseURL);
+  !isTestEnv && Boolean(firebaseConfig.apiKey) && Boolean(firebaseConfig.databaseURL);

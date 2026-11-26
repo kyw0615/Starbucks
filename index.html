@@ -20,6 +20,8 @@
     <title>스케줄 달력</title>
   </head>
   <body>
+    <!-- iOS 홈 화면 앱 상단 블러 제거용 (index.css의 .ios-top-edge, standalone에서만 동작) -->
+    <div class="ios-top-edge" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     <script>
