@@ -24,7 +24,11 @@ export type Item = {
   lots: Lot[];
   /** 지금까지 기입한 유통기한 (다음 입고 날짜 추정용, 재고를 지워도 남긴다) */
   history: string[];
+  /** 삭제한 재고. 화면에는 안 보이지만 날짜 추정용으로 남겨 둔다 (예전 데이터에는 없음) */
+  removed?: RemovedLot[];
 };
+
+export type RemovedLot = Lot & { removedAt: string };
 
 export type Inventory = { items: Item[] };
 
@@ -33,6 +37,8 @@ const STORAGE_KEY = 'artifacts-inventory-v1';
 const HISTORY_LIMIT = 10;
 // 기록이 하나뿐이라 간격을 모를 때 가정하는 입고 간격(일)
 const DEFAULT_INTERVAL_DAYS = 7;
+// 품목마다 남겨 두는 삭제한 재고 수 (오래된 것부터 버린다)
+const REMOVED_LIMIT = 50;
 
 // ── 설정 (기한 임박 기준 · 색 · 글자 크기) ──
 export type InventorySettings = {
@@ -212,6 +218,26 @@ export function predictNextExpiry(history: string[]): Date {
   const span = (last.getTime() - dates[0].getTime()) / DAY_MS;
   const avg = Math.max(1, Math.round(span / (dates.length - 1)));
   return addDays(last, avg);
+}
+
+/** 재고를 목록에서 빼되 기록은 남긴다 */
+export function removeLotFromItem(item: Item, lotId: string): Item {
+  const lot = item.lots.find(l => l.id === lotId);
+  if (!lot) return item;
+  return {
+    ...item,
+    lots: item.lots.filter(l => l.id !== lotId),
+    removed: [...(item.removed ?? []), { ...lot, removedAt: new Date().toISOString() }].slice(-REMOVED_LIMIT),
+  };
+}
+
+/** 날짜 추정에 쓰는 최근 유통기한: 기입 기록 + 지금 재고 + 삭제한 재고 */
+export function expiryRecords(item: Item): string[] {
+  return Array.from(new Set([
+    ...item.history,
+    ...item.lots.map(l => l.expiry),
+    ...(item.removed ?? []).map(l => l.expiry),
+  ])).sort().slice(-HISTORY_LIMIT);
 }
 
 /** 기록에 유통기한을 더한다 (중복 제거, 최근 것만 유지) */

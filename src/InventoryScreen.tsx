@@ -2,7 +2,7 @@ import { Fragment, useState, useEffect, useLayoutEffect, useMemo, useRef, type R
 import { Plus, X, Minus, CalendarDays, Trash2, Settings } from 'lucide-react';
 import {
   loadInventory, saveInventory, newId, toKey, parseDate, addDays, today, daysLeft,
-  formatDateInput, predictNextExpiry, pushHistory, lotStyle, lotGerms,
+  formatDateInput, predictNextExpiry, pushHistory, removeLotFromItem, expiryRecords, lotStyle, lotGerms,
   formatInventoryText, parseInventoryText,
   loadSettings, saveSettings, DEFAULT_SETTINGS, IMMINENT_DAYS_RANGE, FONT_SIZE_RANGE, THEMES,
   type Inventory, type Item, type Lot, type Category, type InventorySettings, type Germ,
@@ -77,7 +77,7 @@ export default function InventoryScreen() {
   };
 
   const removeLot = (itemId: string, lotId: string) => {
-    updateItem(itemId, it => ({ ...it, lots: it.lots.filter(l => l.id !== lotId) }));
+    updateItem(itemId, it => removeLotFromItem(it, lotId));
   };
 
   const shown: Item[] = tab === 'imminent'
@@ -185,7 +185,7 @@ export default function InventoryScreen() {
       {dialog?.kind === 'addLot' && dialogItem && (
         <Sheet title={`${dialogItem.name} 재고 추가`} onClose={() => setDialog(null)}>
           <LotForm
-            history={dialogItem.history}
+            history={expiryRecords(dialogItem)}
             submitLabel="추가"
             onSubmit={(count, expiry) => { addLot(dialogItem.id, count, expiry); setDialog(null); }}
           />
@@ -198,7 +198,7 @@ export default function InventoryScreen() {
         return (
           <Sheet title={`${dialogItem.name} 재고 수정`} onClose={() => setDialog(null)}>
             <LotForm
-              history={dialogItem.history}
+              history={expiryRecords(dialogItem)}
               initial={lot}
               submitLabel="저장"
               onSubmit={(count, expiry) => { editLot(dialogItem.id, lot.id, count, expiry); setDialog(null); }}
