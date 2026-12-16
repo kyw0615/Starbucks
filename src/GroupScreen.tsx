@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Users, Copy, Check, LogOut, UserMinus, Plus, LogIn, Share2, KeyRound, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Users, Copy, Check, LogOut, UserMinus, Plus, LogIn, Share2, KeyRound, ShieldAlert, Link2 } from 'lucide-react';
 import { isFirebaseConfigured } from './firebaseConfig';
 import {
   createGroup, joinGroup, leaveGroup, removeMember, subscribeMembers,
   rotateCode, fetchCurrentCode, saveMembership,
-  makeInvite, parseInvite, currentUid,
+  makeInvite, parseInvite, currentUid, fetchFeedId, createFeed, deleteFeed, feedUrl,
   type Member, type Membership,
 } from './sync';
 
@@ -44,6 +44,10 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
   const [copied, setCopied] = useState(false);
   // 코드가 새로 발급됐을 때 재공유를 유도하는 안내
   const [rotatedNote, setRotatedNote] = useState<{ reason: 'removed' | 'manual'; who?: string } | null>(null);
+
+  // 위젯용 읽기 전용 주소
+  const [feedId, setFeedId] = useState<string | null>(null);
+  const [feedCopied, setFeedCopied] = useState(false);
 
   const [groupName, setGroupName] = useState('');
   const [myName, setMyName] = useState('');
@@ -169,6 +173,16 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
     return () => { cancelled = true; };
   }, [membership, onMembershipChange]);
 
+  const groupId = membership?.groupId;
+  useEffect(() => {
+    if (!groupId || !isFirebaseConfigured) return;
+    let cancelled = false;
+    fetchFeedId(groupId)
+      .then(id => { if (!cancelled) setFeedId(id); })
+      .catch(() => { /* 못 읽으면 '만들기' 상태로 둔다. 만들 때 다시 확인한다 */ });
+    return () => { cancelled = true; setFeedId(null); };
+  }, [groupId]);
+
   const invite = membership ? makeInvite(membership.groupId, membership.code) : '';
 
   const run = async (label: string, fn: () => Promise<void>) => {
@@ -218,11 +232,14 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
     const ok = window.confirm(
       `"${m.name}" 님을 그룹에서 내보냅니다.\n\n` +
       `내보낸 사람이 예전 초대 코드로 되돌아오지 못하도록 초대 코드가 새로 발급됩니다.\n` +
-      `남은 멤버에게 새 코드를 다시 알려 주세요.\n\n계속할까요?`
+      `남은 멤버에게 새 코드를 다시 알려 주세요.\n` +
+      (feedId ? `위젯용 주소도 끊깁니다. 새로 만들어 위젯에 다시 넣어야 합니다.\n` : '') +
+      `\n계속할까요?`
     );
     if (!ok) return;
     run('remove:' + m.uid, async () => {
       const code = await removeMember(membership.groupId, m.uid);
+      setFeedId(null);
       onMembershipChange({ ...membership, code });
       setRotatedNote({ reason: 'removed', who: m.name });
     });
@@ -251,6 +268,31 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
       setTimeout(() => setCopied(false), 1800);
     } catch {
       setError('복사하지 못했습니다. 코드를 길게 눌러 직접 복사해 주세요.');
+    }
+  };
+
+  const handleCreateFeed = () => {
+    if (!membership) return;
+    run('feed', async () => setFeedId(await createFeed(membership.groupId)));
+  };
+
+  const handleDeleteFeed = () => {
+    if (!membership) return;
+    if (!window.confirm('위젯용 주소를 없앱니다.\n이 주소를 쓰는 위젯은 더 이상 근무표를 읽지 못합니다.\n\n계속할까요?')) return;
+    run('feed', async () => {
+      await deleteFeed(membership.groupId);
+      setFeedId(null);
+    });
+  };
+
+  const handleCopyFeed = async () => {
+    if (!feedId) return;
+    try {
+      await navigator.clipboard.writeText(feedUrl(feedId));
+      setFeedCopied(true);
+      setTimeout(() => setFeedCopied(false), 1800);
+    } catch {
+      setError('복사하지 못했습니다. 주소를 길게 눌러 직접 복사해 주세요.');
     }
   };
 
@@ -409,6 +451,36 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
                       );
                     })}
                   </ul>
+                )}
+              </section>
+
+              {/* 위젯용 읽기 전용 주소 */}
+              <section className={card}>
+                <h2 className="font-bold text-[#1E3932] mb-1">위젯용 주소</h2>
+                <p className="text-[12px] text-[#8C9A93] mb-3 leading-relaxed">
+                  위젯이 근무표를 자동으로 읽는 주소입니다. 읽기만 되고 수정은 할 수 없습니다.
+                  주소를 아는 사람은 누구나 이 그룹의 근무표를 볼 수 있습니다.
+                </p>
+                {feedId ? (
+                  <>
+                    <div className="bg-[#F7F5EF] border border-[#D4E9E2] rounded-xl px-3 py-2.5 mb-2.5 font-mono text-[12px] text-[#1E3932] break-all select-all">
+                      {feedUrl(feedId)}
+                    </div>
+                    <button onClick={handleCopyFeed} className={ghostBtn + ' text-sm py-2.5'}>
+                      {feedCopied ? <><Check className="w-4 h-4" /> 복사됨</> : <><Copy className="w-4 h-4" /> 주소 복사</>}
+                    </button>
+                    <button
+                      onClick={handleDeleteFeed}
+                      disabled={busy === 'feed'}
+                      className="mt-2 w-full text-[12px] font-semibold text-[#C8102E] disabled:opacity-45 py-1.5"
+                    >
+                      {busy === 'feed' ? '없애는 중…' : '주소 없애기'}
+                    </button>
+                  </>
+                ) : (
+                  <button onClick={handleCreateFeed} disabled={busy === 'feed'} className={ghostBtn + ' text-sm py-2.5'}>
+                    <Link2 className="w-4 h-4" /> {busy === 'feed' ? '만드는 중…' : '주소 만들기'}
+                  </button>
                 )}
               </section>
 

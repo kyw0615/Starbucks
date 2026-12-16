@@ -10,6 +10,9 @@
 //     schedule/updatedAt
 //     schedule/updatedBy 마지막으로 쓴 멤버의 uid (자기 쓰기 메아리 무시용)
 //     members/{uid}/     name, joinedAt, code
+//     feed               읽기 전용 주소의 ID (만들었을 때만 있음)
+//   feeds/{feedId}/      text, updatedAt — 주소를 아는 사람은 로그인 없이 읽는다 (위젯용)
+//   feedOwners/{feedId}  그 주소를 만든 groupId (아무도 못 읽음, 쓰기 권한 확인용)
 //
 // 접근 제어는 database.rules.json 이 담당한다.
 // 멤버가 아니면 그룹의 어떤 값도 읽을 수 없고,
@@ -227,6 +230,7 @@ export async function leaveGroup(groupId: string): Promise<void> {
 
   if (isLastMember) {
     // 권한이 있는 동안 그룹 본체를 먼저 정리한다
+    try { await deleteFeed(groupId); } catch { /* 아래와 같이 탈퇴는 진행한다 */ }
     for (const path of ['schedule', 'meta', 'secret']) {
       try {
         await fdb.remove(fdb.ref(db, `groups/${groupId}/${path}`));
@@ -280,12 +284,29 @@ export async function fetchCurrentCode(groupId: string): Promise<string | null> 
  * 멤버 삭제.
  * 삭제만으로는 축출이 되지 않는다 — 지워진 사람이 저장해 둔 코드로 다시 등록할 수 있기 때문.
  * 그래서 삭제와 코드 재발급을 한 동작으로 묶고, 새 코드를 돌려준다.
+ * 읽기 전용 주소도 알고 있을 수 있으므로 함께 없앤다.
  */
 export async function removeMember(groupId: string, uid: string): Promise<string> {
   const { db, fdb } = await mods();
-  await ensureSignedIn();
-  await fdb.remove(fdb.ref(db, `groups/${groupId}/members/${uid}`));
-  return rotateCode(groupId);
+  const me = await ensureSignedIn();
+  const feedId = await fetchFeedId(groupId);
+  const code = newGroupCode();
+
+  // 나눠서 쓰면 그 사이에 옛 코드로 다시 들어올 수 있으므로 한 번에 처리한다
+  await fdb.update(fdb.ref(db), {
+    [`groups/${groupId}/members/${uid}`]: null,
+    [`groups/${groupId}/secret`]: { code },
+    [`groups/${groupId}/members/${me}/code`]: code,
+    ...(feedId ? {
+      [`groups/${groupId}/feed`]: null,
+      [`feeds/${feedId}`]: null,
+      [`feedOwners/${feedId}`]: null,
+    } : {}),
+  });
+
+  const m = loadMembership();
+  if (m && m.groupId === groupId) saveMembership({ ...m, code });
+  return code;
 }
 
 /** 멤버 목록 구독. SDK 로딩 전에 정리해도 안전하도록 취소 플래그를 둔다. */
@@ -342,13 +363,57 @@ export function subscribeSchedule(
   return () => { cancelled = true; if (off) off(); };
 }
 
-/** 공유 스케줄 쓰기 */
+/** 공유 스케줄 쓰기. 읽기 전용 주소가 있으면 같은 내용을 한 번에 함께 쓴다. */
 export async function pushSchedule(groupId: string, text: string): Promise<void> {
   const { db, fdb } = await mods();
   const uid = await ensureSignedIn();
-  await fdb.set(fdb.ref(db, `groups/${groupId}/schedule`), {
-    text,
-    updatedAt: fdb.serverTimestamp(),
-    updatedBy: uid,
+  const feedId = await fetchFeedId(groupId);
+  const updatedAt = fdb.serverTimestamp();
+  await fdb.update(fdb.ref(db), {
+    [`groups/${groupId}/schedule`]: { text, updatedAt, updatedBy: uid },
+    ...(feedId ? { [`feeds/${feedId}`]: { text, updatedAt } } : {}),
+  });
+}
+
+// ── 읽기 전용 주소 (위젯용) ──
+// 초대 코드와 별개인 무작위 주소다. 읽기만 되고, 그룹 ID나 초대 코드는 드러나지 않는다.
+const FEED_ID_LEN = 24;
+
+export const feedUrl = (feedId: string) => `${firebaseConfig.databaseURL}/feeds/${feedId}.json`;
+
+/** 그룹의 읽기 전용 주소 ID. 만든 적이 없으면 null */
+export async function fetchFeedId(groupId: string): Promise<string | null> {
+  const { db, fdb } = await mods();
+  await ensureSignedIn();
+  const snap = await fdb.get(fdb.ref(db, `groups/${groupId}/feed`));
+  return snap.exists() ? String(snap.val()) : null;
+}
+
+/** 읽기 전용 주소를 만든다. 이미 있으면 그 주소를 돌려준다. */
+export async function createFeed(groupId: string): Promise<string> {
+  const existing = await fetchFeedId(groupId);
+  if (existing) return existing;
+
+  const { db, fdb } = await mods();
+  const feedId = randomToken(FEED_ID_LEN);
+  // 규칙이 feedOwners를 대조하므로 먼저 만든다
+  await fdb.set(fdb.ref(db, `feedOwners/${feedId}`), groupId);
+  const snap = await fdb.get(fdb.ref(db, `groups/${groupId}/schedule/text`));
+  await fdb.update(fdb.ref(db), {
+    [`groups/${groupId}/feed`]: feedId,
+    [`feeds/${feedId}`]: { text: String(snap.val() ?? ''), updatedAt: fdb.serverTimestamp() },
+  });
+  return feedId;
+}
+
+/** 읽기 전용 주소를 없앤다. 그 주소는 바로 빈 값(null)이 된다. */
+export async function deleteFeed(groupId: string): Promise<void> {
+  const feedId = await fetchFeedId(groupId);
+  if (!feedId) return;
+  const { db, fdb } = await mods();
+  await fdb.update(fdb.ref(db), {
+    [`groups/${groupId}/feed`]: null,
+    [`feeds/${feedId}`]: null,
+    [`feedOwners/${feedId}`]: null,
   });
 }

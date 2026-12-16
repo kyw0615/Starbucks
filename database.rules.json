@@ -25,6 +25,11 @@
           "$other": { ".validate": false }
         },
 
+        "feed": {
+          ".write": "auth != null && root.child('groups').child($gid).child('members').child(auth.uid).exists()",
+          ".validate": "newData.isString() && newData.val().length === 24 && root.child('feedOwners').child(newData.val()).val() === $gid"
+        },
+
         "members": {
           "$uid": {
             ".write": "auth != null && (auth.uid === $uid || root.child('groups').child($gid).child('members').child(auth.uid).exists())",
@@ -36,6 +41,24 @@
           }
         },
 
+        "$other": { ".validate": false }
+      }
+    },
+
+    "feedOwners": {
+      "$fid": {
+        ".write": "auth != null && ((!data.exists() && newData.isString() && root.child('groups').child(newData.val()).child('members').child(auth.uid).exists()) || (data.exists() && !newData.exists() && root.child('groups').child(data.val()).child('members').child(auth.uid).exists()))",
+        ".validate": "$fid.length === 24"
+      }
+    },
+
+    "feeds": {
+      "$fid": {
+        ".read": true,
+        ".write": "auth != null && root.child('feedOwners').child($fid).exists() && root.child('groups').child(root.child('feedOwners').child($fid).val()).child('members').child(auth.uid).exists()",
+        ".validate": "newData.hasChildren(['text', 'updatedAt'])",
+        "text": { ".validate": "newData.isString() && newData.val().length <= 20000" },
+        "updatedAt": { ".validate": "newData.isNumber()" },
         "$other": { ".validate": false }
       }
     }
