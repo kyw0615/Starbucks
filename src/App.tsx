@@ -3,6 +3,7 @@ import { Share2, Calendar, CalendarDays, Settings as SettingsIcon, Briefcase, Re
 import GroupScreen from './GroupScreen';
 import SettingsScreen from './SettingsScreen';
 import { loadSettings, saveSettings, applyTheme, type Settings } from './settings';
+import { Holly, Mug, Santa, Tree } from './Christmas';
 import { isFirebaseConfigured, isTestEnv } from './firebaseConfig';
 import {
   loadMembership, saveMembership, rejoin, subscribeSchedule, pushSchedule, currentUid,
@@ -354,6 +355,7 @@ function CalendarPoster({ schedule, cells, months, width, height, memo, uiScale,
     emoji: Math.round(96 * cs),
   };
 
+  const christmas = settings.theme === 'christmas';
   const innerPad = Math.round(16 * cs);
   const todayBorder = Math.max(3, Math.round(6 * cs));
 
@@ -518,7 +520,10 @@ function CalendarPoster({ schedule, cells, months, width, height, memo, uiScale,
           const workMins = isWork ? calcWorkMinutes(entry.start, entry.end) : 0;
 
           // 날짜 색: 코드별 지정색 우선, 없으면 요일 기본색(일=빨강, 토=파랑, 평일=검정)
-          const dayColor = (entry && style.dayColor) ? style.dayColor :
+          const isXmasDay = christmas && date.getMonth() === 11 && day === 25;
+          const RestArt = isXmasDay ? Tree : Mug;
+          const dayColor = isXmasDay ? SB.red :
+                           (entry && style.dayColor) ? style.dayColor :
                            dow === 0 ? SB.red :
                            dow === 6 ? SB.green : SB.deep;
 
@@ -549,6 +554,17 @@ function CalendarPoster({ schedule, cells, months, width, height, memo, uiScale,
               }}>
                 {day}
               </span>
+
+              {/* 크리스마스 테마: 오늘은 호랑가시, 쉬는 날은 머그잔(25일은 트리) */}
+              {christmas && isToday && (
+                <Holly style={{ position: 'absolute', top: `${2 * cs}px`, right: `${2 * cs}px`, width: `${80 * cs}px` }} />
+              )}
+              {christmas && isHoliday && (
+                <RestArt style={{
+                  position: 'absolute', left: '50%', top: '50%', height: `${116 * cs}px`,
+                  transform: 'translate(-50%, -50%)',
+                }} />
+              )}
 
               {/* 휴가: 셀 중앙에 이모지 */}
               {isVacation && (
@@ -1059,12 +1075,12 @@ export default function App() {
       <header className="bg-main text-on-main shrink-0 z-10">
         <div className="max-w-lg mx-auto px-4 py-2.5 flex items-center gap-2.5">
           <Calendar className="w-[18px] h-[18px] shrink-0 opacity-90" />
-          <h1 className="text-[15px] font-bold tracking-tight">스케줄 달력</h1>
+          <h1 className="shrink-0 text-[15px] font-bold tracking-tight">스케줄 달력</h1>
           {membership && (
-            <span className="ml-auto flex items-center gap-1.5 text-[11px] font-semibold">
+            <span className="ml-auto min-w-0 flex items-center gap-1.5 text-[11px] font-semibold">
               <span
                 className={
-                  'w-1.5 h-1.5 rounded-full ' +
+                  'w-1.5 h-1.5 shrink-0 rounded-full ' +
                   (syncState === 'live' ? 'bg-[#8FE3C4] ring-1 ring-on-main/60'
                     : syncState === 'error' ? 'bg-[#FFB4A2] ring-1 ring-on-main/60' : 'bg-on-main/50')
                 }
@@ -1077,6 +1093,7 @@ export default function App() {
           {isTestEnv && (
             <span className={(membership ? '' : 'ml-auto ') + 'text-[10px] font-bold bg-on-main/20 rounded px-1.5 py-0.5'}>TEST</span>
           )}
+          <Santa className={'christmas-only h-9 -my-2 shrink-0' + (membership || isTestEnv ? '' : ' ml-auto')} />
         </div>
       </header>
 

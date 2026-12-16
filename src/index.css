@@ -1,25 +1,25 @@
 @import "tailwindcss";
 
-/* 기본(스타벅스) 테마 색. 다른 테마를 고르면 settings.ts의 applyTheme이 같은 이름으로 덮어쓴다.
+/* 기본(크리스마스) 테마 색. 다른 테마를 고르면 settings.ts의 applyTheme이 같은 이름으로 덮어쓴다.
    인라인 스타일에서도 쓰므로 static으로 전부 내보낸다. */
 @theme static {
-  --color-main: #00704A;
+  --color-main: #B9443C;
   --color-on-main: #FFFFFF;
-  --color-main-2: #006241;
-  --color-main-3: #1E3932;
-  --color-accent: #00704A;
-  --color-ink: #1E3932;
-  --color-sub: #66766F;
-  --color-muted: #8C9A93;
-  --color-faint: #BEBEB9;
-  --color-line: #D4E9E2;
+  --color-main-2: #A63A33;
+  --color-main-3: #8F302A;
+  --color-accent: #3F6B47;
+  --color-ink: #3B2A1E;
+  --color-sub: #75675B;
+  --color-muted: #93857A;
+  --color-faint: #C2B6A9;
+  --color-line: #EADBC8;
   --color-card: #FFFFFF;
-  --color-page: #F7F5EF;
-  --color-page-2: #EDEAE1;
-  --color-page-3: #EEF4F1;
-  --color-today: #E8F4EF;
-  --color-rest: #EFEFEA;
-  --color-off: #C9D6D0;
+  --color-page: #FFFBF1;
+  --color-page-2: #F7EEDF;
+  --color-page-3: #F3F6EC;
+  --color-today: #FCE9E2;
+  --color-rest: #F8F1E6;
+  --color-off: #DDD0C3;
   --color-danger: #C8102E;
   --color-danger-bg: #FDF2F3;
   --color-danger-line: #F0D2D7;
@@ -75,4 +75,33 @@ body {
     pointer-events: none;
     z-index: 2147483647;
   }
+}
+
+/* 크리스마스 테마의 상단 바: 눈송이와, 아래쪽에 물결 모양으로 쌓인 눈 */
+.christmas-only {
+  display: none;
+}
+
+[data-theme='christmas'] .christmas-only {
+  display: block;
+}
+
+[data-theme='christmas'] header {
+  position: relative;
+  padding-bottom: 6px;
+  background-image:
+    radial-gradient(circle at 38% 24%, rgb(255 255 255 / 0.7) 1.5px, transparent 2px),
+    radial-gradient(circle at 46% 66%, rgb(255 255 255 / 0.7) 1.5px, transparent 2px),
+    radial-gradient(circle at 55% 16%, rgb(255 255 255 / 0.7) 1.5px, transparent 2px),
+    radial-gradient(circle at 97% 60%, rgb(255 255 255 / 0.7) 1.5px, transparent 2px);
+}
+
+[data-theme='christmas'] header::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 8px;
+  background: var(--color-page);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 8'%3E%3Cpath d='M0 4Q14 -3 28 4T56 4V8H0Z'/%3E%3C/svg%3E") repeat-x left / 56px 8px;
+  pointer-events: none;
 }

@@ -1,6 +1,6 @@
 // 설정 — 테마와 달력 표시 방식. 이 기기에만 저장하고 그룹과는 공유하지 않는다.
 
-export type ThemeId = 'starbucks' | 'ocean' | 'blossom' | 'grape' | 'mono' | 'night';
+export type ThemeId = 'christmas' | 'starbucks' | 'ocean' | 'blossom' | 'grape' | 'mono' | 'night';
 
 /** 휴가 칸 가운데에 넣을 이모지. 'text'면 다른 휴무처럼 근태코드를 글자로 쓴다 */
 export const VACATION_MARKS = ['😎', '🏖️', '✈️', '🎉', '💤', 'text'] as const;
@@ -20,7 +20,7 @@ export type Settings = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
-  theme: 'starbucks',
+  theme: 'christmas',
   weeks: 5,
   weekStart: 0,
   showHours: true,
@@ -60,6 +60,15 @@ const LIGHT_STATUS = {
 };
 
 export const THEMES: { id: ThemeId; name: string; dark?: boolean; colors: Palette }[] = [
+  {
+    id: 'christmas', name: '크리스마스',
+    colors: {
+      main: '#B9443C', 'on-main': '#FFFFFF', 'main-2': '#A63A33', 'main-3': '#8F302A', accent: '#3F6B47',
+      ink: '#3B2A1E', sub: '#75675B', muted: '#93857A', faint: '#C2B6A9',
+      line: '#EADBC8', card: '#FFFFFF', page: '#FFFBF1', 'page-2': '#F7EEDF', 'page-3': '#F3F6EC',
+      today: '#FCE9E2', rest: '#F8F1E6', off: '#DDD0C3', ...LIGHT_STATUS,
+    },
+  },
   {
     id: 'starbucks', name: '스타벅스',
     colors: {
@@ -120,10 +129,16 @@ export const THEMES: { id: ThemeId; name: string; dark?: boolean; colors: Palett
 
 const STORAGE_KEY = 'artifacts-app-settings-v1';
 
+// 기본 테마를 바꿀 때 올린다. 설정은 고르지 않아도 저장되므로, 예전 기본 테마가 저장된 기기는
+// 새 기본 테마로 한 번만 넘긴다. 그 뒤에 다시 고른 테마는 그대로 둔다.
+const DEFAULT_THEME_VERSION = 2;
+const OLD_DEFAULT_THEME: ThemeId = 'starbucks';
+
 export function loadSettings(): Settings {
   try {
-    const s = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<Settings>;
+    const s = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<Settings> & { themeVersion?: number };
     const d = DEFAULT_SETTINGS;
+    if (s.theme === OLD_DEFAULT_THEME && (s.themeVersion ?? 1) < DEFAULT_THEME_VERSION) s.theme = d.theme;
     // 모르는 값이 들어 있으면 그 항목만 기본값으로 되돌린다
     return {
       theme: THEMES.some(t => t.id === s.theme) ? s.theme! : d.theme,
@@ -139,7 +154,7 @@ export function loadSettings(): Settings {
 
 export function saveSettings(s: Settings) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...s, themeVersion: DEFAULT_THEME_VERSION }));
   } catch {
     /* 저장 불가(용량/프라이빗 모드) 시 무시 */
   }
@@ -152,6 +167,7 @@ export function applyTheme(id: ThemeId) {
   for (const [name, value] of Object.entries(theme.colors)) {
     root.style.setProperty(`--color-${name}`, value);
   }
+  root.dataset.theme = theme.id; // 테마별 장식(index.css)에서 쓴다
   root.style.colorScheme = theme.dark ? 'dark' : 'light';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.colors.main);
 }
