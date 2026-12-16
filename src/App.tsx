@@ -1,7 +1,8 @@
 import { useState, useRef, useMemo, useEffect, type ReactNode } from 'react';
-import { Share2, Calendar, CalendarDays, Package, Briefcase, RefreshCw, Copy, Check, Users, ClipboardPaste } from 'lucide-react';
+import { Share2, Calendar, CalendarDays, Settings as SettingsIcon, Briefcase, RefreshCw, Copy, Check, Users, ClipboardPaste } from 'lucide-react';
 import GroupScreen from './GroupScreen';
-import InventoryScreen, { TestBadge } from './InventoryScreen';
+import SettingsScreen from './SettingsScreen';
+import { loadSettings, saveSettings, applyTheme, type Settings } from './settings';
 import { isFirebaseConfigured, isTestEnv } from './firebaseConfig';
 import {
   loadMembership, saveMembership, rejoin, subscribeSchedule, pushSchedule, currentUid,
@@ -147,7 +148,7 @@ function pruneOldText(text: string, cutoffKey: string): { text: string; removed:
 // 근태코드를 따로 등록하지 않는다. 출퇴근 시간 유무로만 판단:
 //   시간 있음 → 근무일 (법정휴일 근무만 붉게)
 //   시간 없음 → 휴일/휴가 (근태코드를 달력에 그대로 표시)
-// kind: work = 근무(시간 표시) / holiday = 휴무(코드명 표시) / vacation = 휴가(😎)
+// kind: work = 근무(시간 표시) / holiday = 휴무(코드명 표시) / vacation = 휴가(이모지)
 type CodeStyle = {
   kind: 'work' | 'holiday' | 'vacation';
   cellBg: string;
@@ -155,20 +156,18 @@ type CodeStyle = {
   dayColor: string | null; // null = 요일 기본색
 };
 
-// 테마 팔레트
+// 달력에서 쓰는 색 — 값은 테마(settings.ts)가 정한다
 const SB = {
-  green: '#00704A',       // 메인 그린
-  deep: '#1E3932',        // House Green (진한 배경/제목)
-  accent: '#006241',
-  mist: '#D4E9E2',        // 연한 그린
-  cream: '#F7F5EF',       // 크림 배경
-  gold: '#CBA258',
-  ink: '#1E3932',
-  muted: '#8C9A93',
-  red: '#C8102E',         // 법정휴일 표시색
+  green: 'var(--color-accent)',
+  deep: 'var(--color-ink)',
+  mist: 'var(--color-line)',
+  cream: 'var(--color-page)',
+  muted: 'var(--color-muted)',
+  red: 'var(--color-danger)',   // 일요일·법정휴일
+  card: 'var(--color-card)',
 };
 
-// 휴가로 볼 근태코드 (셀 중앙에 😎 표시)
+// 휴가로 볼 근태코드 (셀 중앙에 설정한 이모지 표시)
 const VACATION_CODES = ['휴가', '연차'];
 // 날짜 숫자를 붉게 표시할 근태코드 (근무 여부와 무관)
 const LEGAL_HOLIDAY_MARK = '법정휴일';
@@ -179,39 +178,42 @@ function getEntryStyle(entry: Entry): CodeStyle {
 
   // 출퇴근 시간이 모두 있으면 근무일
   if (entry.start && entry.end) {
-    return { kind: 'work', cellBg: '#ffffff', accent: SB.green, dayColor: legalRed };
+    return { kind: 'work', cellBg: SB.card, accent: SB.green, dayColor: legalRed };
   }
   // 시간이 없으면 휴일 — 휴가 계열만 이모지로 구분
   const isVacation = VACATION_CODES.some(c => entry.code.includes(c));
   return {
     kind: isVacation ? 'vacation' : 'holiday',
-    cellBg: '#EFEFEA',
+    cellBg: 'var(--color-rest)',
     accent: SB.muted,
-    dayColor: legalRed ?? 'rgb(190,190,185)',
+    dayColor: legalRed ?? 'var(--color-faint)',
   };
 }
 
-// 달력에 보이는 첫 날 — 오늘 기준 1주 전을 일요일로 스냅한 날.
-// 이 날보다 앞선 일정은 시간이 지나도 다시 보이지 않으므로 정리 대상이다.
-function getWindowStart(): Date {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const start = new Date(today);
+// 달력에 보이는 첫 날 — 오늘 기준 1주 전을 그 주의 시작 요일로 스냅한 날.
+function getWindowStart(weekStart: 0 | 1): Date {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
   start.setDate(start.getDate() - 7);
-  start.setDate(start.getDate() - start.getDay()); // 일요일로 스냅
+  start.setDate(start.getDate() - ((start.getDay() - weekStart + 7) % 7));
   return start;
 }
 
-// 오늘 기준 1주 전(일요일 스냅) ~ 5주(35일) 고정 윈도우
-// 셀 개수가 일정해 비율이 항상 일정함. 일정이 있는 월만 포커스로 표시.
-function getCalendarCells(schedule: Schedule): { cells: Date[]; months: FocusMonth[] } {
+// 이 날보다 앞선 일정은 시작 요일 설정과 상관없이 다시 보이지 않으므로 정리한다.
+// 그룹 전체가 같은 텍스트를 쓰므로, 이 기기의 설정이 아니라 가장 넉넉한 쪽에 맞춘다.
+function getPruneCutoff(): Date {
+  return new Date(Math.min(getWindowStart(0).getTime(), getWindowStart(1).getTime()));
+}
+
+// 오늘 기준 1주 전부터 설정한 주 수만큼. 일정이 있는 월만 포커스로 표시.
+function getCalendarCells(schedule: Schedule, weeks: number, weekStart: 0 | 1): { cells: Date[]; months: FocusMonth[] } {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const start = getWindowStart();
+  const start = getWindowStart(weekStart);
 
   const cells: Date[] = [];
-  for (let i = 0; i < 35; i++) {
+  for (let i = 0; i < weeks * 7; i++) {
     const d = new Date(start);
     d.setDate(d.getDate() + i);
     cells.push(d);
@@ -254,10 +256,12 @@ const MEMO_GAP = 36;
 
 // 셀 높이 축소 비율 — 기기 높이를 다 쓰면 칸이 너무 길어진다
 const CELL_SHRINK = 0.76;
+// 셀 높이를 정하는 기준 주 수 — 표시할 주를 바꿔도 칸 크기는 그대로 두고 달력 길이만 달라진다
+const BASE_ROWS = 5;
 
 // 오늘 날짜 강조.
 // 테두리 + 연한 배경: 칸 안의 날짜색·시간 정보를 전혀 덮지 않으면서 눈에 들어온다.
-const TODAY_BG = '#E8F4EF';
+const TODAY_BG = 'var(--color-today)';
 
 const BASE_W = 1206;
 const BASE_H = 2622;
@@ -292,7 +296,7 @@ function computeLayout(width: number, heightBasis: number, rows: number, minHead
   const cellGap = Math.max(4, Math.round(8 * s));
   // 기기 높이를 다 쓴다고 가정했을 때의 셀 높이
   const availHeight = heightBasis - padding - gridTop;
-  const cellHeight = ((availHeight - cellGap * (rows - 1)) / rows) * CELL_SHRINK;
+  const cellHeight = ((availHeight - cellGap * (BASE_ROWS - 1)) / BASE_ROWS) * CELL_SHRINK;
   const cellWidth = (gridWidth - cellGap * 6) / 7;
 
   // 그리드는 셀이 차지하는 만큼만 — 아래 남는 여백을 두지 않는다
@@ -321,9 +325,10 @@ type PosterProps = {
   uiScale: number;
   // 월 표시 블록 최소 높이 (포스터 픽셀)
   minHeaderHeight: number;
+  settings: Settings;
 };
 
-function CalendarPoster({ schedule, cells, months, width, height, memo, uiScale, minHeaderHeight }: PosterProps) {
+function CalendarPoster({ schedule, cells, months, width, height, memo, uiScale, minHeaderHeight, settings }: PosterProps) {
   const rows = cells.length / 7;
 
   const todayRef = new Date();
@@ -357,11 +362,11 @@ function CalendarPoster({ schedule, cells, months, width, height, memo, uiScale,
       style={{
         width: `${width}px`,
         height: `${posterHeight}px`,
-        background: `linear-gradient(160deg, ${SB.cream} 0%, #EEF4F1 100%)`,
+        background: `linear-gradient(160deg, ${SB.cream} 0%, var(--color-page-3) 100%)`,
         fontFamily: '"Pretendard", "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif',
         position: 'relative',
         boxSizing: 'border-box',
-        color: '#1f2937',
+        color: SB.deep,
       }}
     >
       {/* 헤더 — 연도 / 월 숫자, 오른쪽 빈 공간 전체는 메모 칸 */}
@@ -427,8 +432,8 @@ function CalendarPoster({ schedule, cells, months, width, height, memo, uiScale,
         borderTop: `${Math.max(2, Math.round(3 * s))}px solid ${SB.green}`,
         borderBottom: `1px solid ${SB.mist}`,
       }}>
-        {WEEKDAYS_KR.map((w, i) => (
-          <div key={w} style={{
+        {WEEKDAYS_KR.map((_, n) => (n + settings.weekStart) % 7).map(i => (
+          <div key={i} style={{
             flex: 1,
             textAlign: 'center',
             fontSize: `${fs.weekday}px`,
@@ -436,12 +441,12 @@ function CalendarPoster({ schedule, cells, months, width, height, memo, uiScale,
             color: i === 0 ? SB.red : i === 6 ? SB.green : SB.deep,
             letterSpacing: `${2 * s}px`,
           }}>
-            {w}
+            {WEEKDAYS_KR[i]}
           </div>
         ))}
       </div>
 
-      {/* 달력 그리드 — 절대 위치로 각 셀 배치 (html-to-image 안정성) */}
+      {/* 달력 그리드 — 절대 위치로 각 셀 배치 */}
       <div style={{
         position: 'absolute',
         top: `${gridTop}px`,
@@ -450,9 +455,10 @@ function CalendarPoster({ schedule, cells, months, width, height, memo, uiScale,
         height: `${gridHeight}px`,
       }}>
         {cells.map((date: Date, idx: number) => {
-          const dow = idx % 7;
+          const col = idx % 7;
+          const dow = date.getDay();
           const row = Math.floor(idx / 7);
-          const cellLeft = dow * (cellWidth + cellGap);
+          const cellLeft = col * (cellWidth + cellGap);
           const cellTop = row * (cellHeight + cellGap);
 
           const day = date.getDate();
@@ -473,7 +479,7 @@ function CalendarPoster({ schedule, cells, months, width, height, memo, uiScale,
                 top: `${cellTop}px`,
                 width: `${cellWidth}px`,
                 height: `${cellHeight}px`,
-                background: isToday ? TODAY_BG : 'rgba(255,255,255,0.35)',
+                background: isToday ? TODAY_BG : `color-mix(in srgb, ${SB.card} 35%, transparent)`,
                 borderRadius: `${12 * cs}px`,
                 border: isToday
                   ? `${todayBorder}px solid ${SB.green}`
@@ -487,7 +493,7 @@ function CalendarPoster({ schedule, cells, months, width, height, memo, uiScale,
                   left: `${innerPad}px`,
                   fontSize: `${fs.dayNum}px`,
                   fontWeight: 700,
-                  color: 'rgba(30,57,50,0.22)',
+                  color: `color-mix(in srgb, ${SB.deep} 22%, transparent)`,
                   lineHeight: 1,
                 }}>
                   {day}
@@ -499,15 +505,15 @@ function CalendarPoster({ schedule, cells, months, width, height, memo, uiScale,
           // entry가 없어도 style은 항상 유효한 값을 갖도록 (배경색 계산에만 사용)
           const style: CodeStyle = entry
             ? getEntryStyle(entry)
-            : { kind: 'work', cellBg: '#ffffff', accent: SB.green, dayColor: null };
+            : { kind: 'work', cellBg: SB.card, accent: SB.green, dayColor: null };
           const kind = entry ? style.kind : null;
           const isWork = kind === 'work';
-          const isHoliday = kind === 'holiday';
-          const isVacation = kind === 'vacation';
+          const isVacation = kind === 'vacation' && settings.vacationMark !== 'text';
+          const isHoliday = kind === 'holiday' || (kind === 'vacation' && !isVacation);
 
-          let bg = '#ffffff';
+          let bg = SB.card;
           if (entry) bg = style.cellBg;
-          else if (dow === 0 || dow === 6) bg = 'rgba(255,255,255,0.55)';
+          else if (dow === 0 || dow === 6) bg = `color-mix(in srgb, ${SB.card} 55%, transparent)`;
 
           const workMins = isWork ? calcWorkMinutes(entry.start, entry.end) : 0;
 
@@ -558,7 +564,7 @@ function CalendarPoster({ schedule, cells, months, width, height, memo, uiScale,
                   fontSize: `${fs.emoji}px`,
                   lineHeight: 1,
                 }}>
-                  😎
+                  {settings.vacationMark}
                 </div>
               )}
 
@@ -590,16 +596,18 @@ function CalendarPoster({ schedule, cells, months, width, height, memo, uiScale,
                   }}>
                     {entry.end}
                   </div>
-                  <div style={{
-                    marginTop: `${6 * cs}px`,
-                    fontSize: `${fs.workHours}px`,
-                    fontWeight: 700,
-                    color: SB.deep,
-                    fontVariantNumeric: 'tabular-nums',
-                    opacity: 0.62,
-                  }}>
-                    {formatHours(workMins)}
-                  </div>
+                  {settings.showHours && (
+                    <div style={{
+                      marginTop: `${6 * cs}px`,
+                      fontSize: `${fs.workHours}px`,
+                      fontWeight: 700,
+                      color: SB.deep,
+                      fontVariantNumeric: 'tabular-nums',
+                      opacity: 0.62,
+                    }}>
+                      {formatHours(workMins)}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -658,7 +666,7 @@ function loadMemo() {
 // 되돌릴 수 있도록 정리 직전 텍스트도 함께 돌려준다.
 function loadAndPrune() {
   const before = loadInitialInput();
-  const { text, removed } = pruneOldText(before, dateKey(getWindowStart()));
+  const { text, removed } = pruneOldText(before, dateKey(getPruneCutoff()));
   return { text, removed, before, changed: text.trim() !== before.trim() };
 }
 
@@ -691,8 +699,15 @@ export default function App() {
   );
   const [device, setDevice] = useState(getDeviceSize);
 
-  // 하단 탭 — 스케줄 / 재고
-  const [tab, setTab] = useState<'schedule' | 'inventory'>('schedule');
+  // 하단 탭 — 스케줄 / 설정
+  const [tab, setTab] = useState<'schedule' | 'settings'>('schedule');
+
+  // 테마·달력 표시 설정 (이 기기에만 저장)
+  const [settings, setSettings] = useState(loadSettings);
+  useEffect(() => {
+    applyTheme(settings.theme);
+    saveSettings(settings);
+  }, [settings]);
 
   // ── 그룹 공유 ──
   const [view, setView] = useState<'main' | 'group'>('main');
@@ -830,11 +845,11 @@ export default function App() {
 
   // 일정에 맞춰 셀 범위 자동 계산 (단일 월 = 전체, 다중 월 = 첫 주~끝 주만)
   const { cells: dateCells, months: focusMonths } = useMemo(
-    () => getCalendarCells(schedule),
-    [schedule]
+    () => getCalendarCells(schedule, settings.weeks, settings.weekStart),
+    [schedule, settings.weeks, settings.weekStart]
   );
 
-  // 그룹 가입 완료 — 즉시 동기화를 시작하고 달력으로 돌아간다
+  // 그룹 가입 완료 — 즉시 동기화를 시작하고 설정 화면으로 돌아간다
   const handleJoined = (m: Membership) => {
     setMembership(m);
     setSyncState('connecting');
@@ -1037,11 +1052,11 @@ export default function App() {
 
   return (
     // 화면 전체를 세로로 나눠, 헤더는 고정하고 그 아래 영역만 스크롤한다
-    <div className="h-[100dvh] flex flex-col bg-[#F7F5EF] overflow-hidden">
+    <div className="h-[100dvh] flex flex-col bg-page overflow-hidden">
       {/* 두 탭 모두 계속 띄워 두고 보이는 것만 바꾼다 — 탭을 오가도 스크롤 위치와 입력 중인 내용이 남는다 */}
       <div className={tab === 'schedule' ? 'contents' : 'hidden'}>
       {/* 상단 바 — 스크롤/바운스에 흔들리지 않는 고정 영역 */}
-      <header className="bg-[#00704A] text-white shrink-0 z-10">
+      <header className="bg-main text-on-main shrink-0 z-10">
         <div className="max-w-lg mx-auto px-4 py-2.5 flex items-center gap-2.5">
           <Calendar className="w-[18px] h-[18px] shrink-0 opacity-90" />
           <h1 className="text-[15px] font-bold tracking-tight">스케줄 달력</h1>
@@ -1050,8 +1065,8 @@ export default function App() {
               <span
                 className={
                   'w-1.5 h-1.5 rounded-full ' +
-                  (syncState === 'live' ? 'bg-[#8FE3C4]'
-                    : syncState === 'error' ? 'bg-[#FFB4A2]' : 'bg-white/50')
+                  (syncState === 'live' ? 'bg-[#8FE3C4] ring-1 ring-on-main/60'
+                    : syncState === 'error' ? 'bg-[#FFB4A2] ring-1 ring-on-main/60' : 'bg-on-main/50')
                 }
               />
               <span className="opacity-90 max-w-[9rem] truncate">
@@ -1059,7 +1074,9 @@ export default function App() {
               </span>
             </span>
           )}
-          {isTestEnv && <TestBadge />}
+          {isTestEnv && (
+            <span className={(membership ? '' : 'ml-auto ') + 'text-[10px] font-bold bg-on-main/20 rounded px-1.5 py-0.5'}>TEST</span>
+          )}
         </div>
       </header>
 
@@ -1067,7 +1084,7 @@ export default function App() {
           contain = 자체 바운스는 살리고 상위(문서)로 전파만 차단 → 헤더는 고정 유지.
           배경색을 페이지와 동일하게 줘서 바운스로 드러나는 영역이 이어져 보이게 한다. */}
       <main
-        className="flex-1 overflow-y-auto bg-[#F7F5EF]"
+        className="flex-1 overflow-y-auto bg-page"
         style={{ overscrollBehavior: 'contain' }}
       >
       <div className="max-w-lg mx-auto pb-12">
@@ -1093,12 +1110,13 @@ export default function App() {
                 height={device.height}
                 uiScale={previewScale}
                 minHeaderHeight={minHeaderHeight}
+                settings={settings}
                 memo={
                   <textarea
                     value={memo}
                     onChange={e => setMemo(e.target.value)}
                     aria-label="메모"
-                    className="block w-full h-full p-3 bg-[#F7F5EF] border border-[#D4E9E2] rounded-xl font-mono text-base leading-relaxed text-[#1E3932] placeholder:text-[#8C9A93] focus:outline-none focus:ring-2 focus:ring-[#00704A] focus:border-transparent resize-none"
+                    className="block w-full h-full p-3 bg-page border border-line rounded-xl font-mono text-base leading-relaxed text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent resize-none"
                     placeholder="메모"
                     spellCheck={false}
                   />
@@ -1111,15 +1129,15 @@ export default function App() {
         <div className="px-4 space-y-4 mt-4">
 
           {/* 2) 스케줄 입력 */}
-          <section className="bg-white rounded-2xl border border-[#D4E9E2] shadow-sm p-5">
+          <section className="bg-card rounded-2xl border border-line shadow-sm p-5">
             <div className="flex items-center justify-between mb-3">
-              <label className="font-bold text-[#1E3932] flex items-center gap-2">
-                <Briefcase className="w-4 h-4 text-[#00704A]" />
+              <label className="font-bold text-ink flex items-center gap-2">
+                <Briefcase className="w-4 h-4 text-accent" />
                 스케줄 입력
               </label>
               <button
                 onClick={handlePasteFromClipboard}
-                className="flex items-center gap-1.5 text-xs font-bold text-[#00704A] hover:text-[#006241] border border-[#D4E9E2] hover:bg-[#F7F5EF] rounded-full px-3 py-1.5 transition-colors"
+                className="flex items-center gap-1.5 text-xs font-bold text-accent border border-line hover:bg-page rounded-full px-3 py-1.5 transition-colors"
               >
                 <ClipboardPaste className="w-3.5 h-3.5" /> 붙여넣기
               </button>
@@ -1127,7 +1145,7 @@ export default function App() {
             <textarea
               value={weekInput}
               onChange={e => { setWeekInput(e.target.value); setPasteMsg(null); }}
-              className="w-full h-40 p-3 bg-[#F7F5EF] border border-[#D4E9E2] rounded-xl font-mono text-base leading-relaxed text-[#1E3932] placeholder:text-[#8C9A93] focus:outline-none focus:ring-2 focus:ring-[#00704A] focus:border-transparent resize-none"
+              className="w-full h-40 p-3 bg-page border border-line rounded-xl font-mono text-base leading-relaxed text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent resize-none"
               placeholder={"근무표를 붙여넣으세요\n\n08/11(화)\n07:00\n14:00\n정상"}
               spellCheck={false}
             />
@@ -1137,8 +1155,8 @@ export default function App() {
                 className={
                   'mt-2 text-[12px] leading-relaxed rounded-lg px-3 py-2 border ' +
                   (pasteMsg.tone === 'ok'
-                    ? 'text-[#1E3932] bg-[#F7F5EF] border-[#D4E9E2]'
-                    : 'text-[#8A4B1F] bg-[#FFF8E8] border-[#E8D9A8]')
+                    ? 'text-ink bg-page border-line'
+                    : 'text-warn-ink bg-warn-bg border-warn-line')
                 }
               >
                 {pasteMsg.text}
@@ -1147,88 +1165,39 @@ export default function App() {
             <button
               onClick={handleAddWeek}
               disabled={!weekInput.trim()}
-              className="mt-3 w-full bg-[#00704A] hover:bg-[#006241] active:bg-[#1E3932] disabled:bg-[#C9D6D0] disabled:cursor-not-allowed text-white font-bold py-3 rounded-full transition-colors"
+              className="mt-3 w-full bg-main hover:bg-main-2 active:bg-main-3 disabled:bg-off disabled:cursor-not-allowed text-on-main font-bold py-3 rounded-full transition-colors"
             >
               달력에 추가
             </button>
-            <p className="text-[11px] text-[#8C9A93] mt-2.5 leading-relaxed">
+            <p className="text-[11px] text-muted mt-2.5 leading-relaxed">
               이미 있는 날짜를 다시 넣으면 새 내용으로 바뀝니다. 출퇴근 시간이 없으면 휴무로 처리됩니다.
             </p>
           </section>
+        </div>
+        </div>
+      </main>
+      </div>
 
-          {/* 3) 누적 스케줄 */}
-          <section className="bg-white rounded-2xl border border-[#D4E9E2] shadow-sm p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-bold text-[#1E3932]">누적 스케줄</h2>
-              <span className="text-xs text-[#8C9A93] tabular-nums">{Object.keys(schedule).length}일</span>
-            </div>
-
-            {/* 전체 텍스트 복사 · 공유 */}
-            <div className="flex items-center gap-2 mb-3">
-              <button
-                onClick={handleCopy}
-                disabled={!input.trim()}
-                className="flex-1 flex items-center justify-center gap-1.5 bg-[#F7F5EF] hover:bg-[#EDEAE1] disabled:opacity-45 disabled:cursor-not-allowed text-[#1E3932] font-semibold text-sm py-2.5 rounded-full border border-[#D4E9E2] transition-colors"
-              >
-                {copied
-                  ? <><Check className="w-4 h-4 text-[#00704A]" /> 복사됨</>
-                  : <><Copy className="w-4 h-4" /> 전체 복사</>}
-              </button>
-              <button
-                onClick={handleShareText}
-                disabled={!input.trim()}
-                className="flex-1 flex items-center justify-center gap-1.5 bg-[#F7F5EF] hover:bg-[#EDEAE1] disabled:opacity-45 disabled:cursor-not-allowed text-[#1E3932] font-semibold text-sm py-2.5 rounded-full border border-[#D4E9E2] transition-colors"
-              >
-                <Share2 className="w-4 h-4" /> 문자로 공유
-              </button>
-              <button
-                onClick={handleReset}
-                disabled={!input.trim()}
-                aria-label="누적 스케줄 초기화"
-                title="초기화"
-                className="shrink-0 flex items-center justify-center w-10 h-10 rounded-full border border-[#F0D2D7] text-[#C8102E] hover:bg-[#FDF2F3] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                <RefreshCw className="w-4 h-4" />
-              </button>
-            </div>
-            <textarea
-              value={input}
-              onChange={e => setInput(e.target.value)}
-              className="w-full h-48 p-3 bg-[#F7F5EF] border border-[#D4E9E2] rounded-xl font-mono text-base leading-relaxed text-[#1E3932] placeholder:text-[#8C9A93] focus:outline-none focus:ring-2 focus:ring-[#00704A] focus:border-transparent resize-y"
-              placeholder="위 [스케줄 입력]에 붙여넣으면 여기에 쌓입니다. 직접 수정해도 됩니다."
-              spellCheck={false}
-            />
-            {pruned && (
-              <div className="mt-2 flex items-center justify-between gap-2 bg-[#F7F5EF] border border-[#D4E9E2] rounded-lg px-3 py-2">
-                <span className="text-[11px] text-[#1E3932] leading-snug">
-                  {pruned.count > 0
-                    ? <>달력에서 벗어난 지난 <b className="font-bold tabular-nums">{pruned.count}일</b>치를 정리했습니다</>
-                    : <>누적 스케줄을 날짜순으로 정리했습니다</>}
-                </span>
-                <button
-                  onClick={handleUndoPrune}
-                  className="shrink-0 text-[11px] font-bold text-[#00704A] hover:text-[#006241] underline underline-offset-2"
-                >
-                  되돌리기
-                </button>
-              </div>
-            )}
-            <p className="text-[11px] text-[#8C9A93] mt-2">
-              {savedAt ? `자동 저장됨 · ${savedAt}` : '입력하면 이 브라우저에 자동 저장됩니다'}
-            </p>
-          </section>
-
-          {/* 4) 그룹 관리 — 최하단 */}
-          <section className="bg-white rounded-2xl border border-[#D4E9E2] shadow-sm p-5">
-            <h2 className="font-bold text-[#1E3932] mb-1">그룹 공유</h2>
-            <p className="text-[11px] text-[#8C9A93] mb-3 leading-relaxed">
+      <div className={tab === 'settings' ? 'contents' : 'hidden'}>
+        <header className="bg-main text-on-main shrink-0 z-10">
+          <div className="max-w-lg mx-auto px-4 py-2.5 flex items-center gap-2.5">
+            <SettingsIcon className="w-[18px] h-[18px] shrink-0 opacity-90" />
+            <h1 className="text-[15px] font-bold tracking-tight">설정</h1>
+          </div>
+        </header>
+        <main className="flex-1 overflow-y-auto bg-page" style={{ overscrollBehavior: 'contain' }}>
+          <SettingsScreen settings={settings} onChange={setSettings}>
+          {/* 그룹 공유 */}
+          <section className="bg-card rounded-2xl border border-line shadow-sm p-5">
+            <h2 className="font-bold text-ink mb-1">그룹 공유</h2>
+            <p className="text-[11px] text-muted mb-3 leading-relaxed">
               {membership
                 ? `"${membership.groupName}" 그룹과 스케줄이 자동으로 동기화됩니다. 한쪽에서 고치면 다른 쪽에도 바로 반영됩니다.`
                 : '그룹을 만들어 초대 코드를 보내면, 친구와 같은 스케줄을 실시간으로 함께 볼 수 있습니다.'}
             </p>
             <button
               onClick={openGroup}
-              className="w-full flex items-center justify-between bg-white hover:bg-[#F7F5EF] text-[#00704A] font-bold py-3 px-4 rounded-full border-2 border-[#00704A] transition-colors"
+              className="w-full flex items-center justify-between bg-card hover:bg-page text-accent font-bold py-3 px-4 rounded-full border-2 border-accent transition-colors"
             >
               <span className="flex items-center gap-2 text-left">
                 <Users className="w-4 h-4 shrink-0" />
@@ -1239,28 +1208,85 @@ export default function App() {
                   </span>
                 </span>
               </span>
-              <span className="text-[#8C9A93] text-lg leading-none">›</span>
+              <span className="text-muted text-lg leading-none">›</span>
             </button>
           </section>
-        </div>
-        </div>
-      </main>
-      </div>
 
-      <div className={tab === 'inventory' ? 'contents' : 'hidden'}>
-        <InventoryScreen />
+          {/* 누적 스케줄 */}
+          <section className="bg-card rounded-2xl border border-line shadow-sm p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-bold text-ink">누적 스케줄</h2>
+              <span className="text-xs text-muted tabular-nums">{Object.keys(schedule).length}일</span>
+            </div>
+
+            {/* 전체 텍스트 복사 · 공유 */}
+            <div className="flex items-center gap-2 mb-3">
+              <button
+                onClick={handleCopy}
+                disabled={!input.trim()}
+                className="flex-1 flex items-center justify-center gap-1.5 bg-page hover:bg-page-2 disabled:opacity-45 disabled:cursor-not-allowed text-ink font-semibold text-sm py-2.5 rounded-full border border-line transition-colors"
+              >
+                {copied
+                  ? <><Check className="w-4 h-4 text-accent" /> 복사됨</>
+                  : <><Copy className="w-4 h-4" /> 전체 복사</>}
+              </button>
+              <button
+                onClick={handleShareText}
+                disabled={!input.trim()}
+                className="flex-1 flex items-center justify-center gap-1.5 bg-page hover:bg-page-2 disabled:opacity-45 disabled:cursor-not-allowed text-ink font-semibold text-sm py-2.5 rounded-full border border-line transition-colors"
+              >
+                <Share2 className="w-4 h-4" /> 문자로 공유
+              </button>
+              <button
+                onClick={handleReset}
+                disabled={!input.trim()}
+                aria-label="누적 스케줄 초기화"
+                title="초기화"
+                className="shrink-0 flex items-center justify-center w-10 h-10 rounded-full border border-danger-line text-danger hover:bg-danger-bg disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </button>
+            </div>
+            <textarea
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              className="w-full h-48 p-3 bg-page border border-line rounded-xl font-mono text-base leading-relaxed text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent resize-y"
+              placeholder="[스케줄] 탭에서 추가하면 여기에 쌓입니다. 직접 수정해도 됩니다."
+              spellCheck={false}
+            />
+            {pruned && (
+              <div className="mt-2 flex items-center justify-between gap-2 bg-page border border-line rounded-lg px-3 py-2">
+                <span className="text-[11px] text-ink leading-snug">
+                  {pruned.count > 0
+                    ? <>달력에서 벗어난 지난 <b className="font-bold tabular-nums">{pruned.count}일</b>치를 정리했습니다</>
+                    : <>누적 스케줄을 날짜순으로 정리했습니다</>}
+                </span>
+                <button
+                  onClick={handleUndoPrune}
+                  className="shrink-0 text-[11px] font-bold text-accent underline underline-offset-2"
+                >
+                  되돌리기
+                </button>
+              </div>
+            )}
+            <p className="text-[11px] text-muted mt-2">
+              {savedAt ? `자동 저장됨 · ${savedAt}` : '입력하면 이 브라우저에 자동 저장됩니다'}
+            </p>
+          </section>
+          </SettingsScreen>
+        </main>
       </div>
 
       {/* 하단 탭 — 홈 인디케이터 영역만큼 아래 여백을 두되, 30px은 덜어 탭을 그만큼 아래로 내린다
           (홈 화면 앱에서 아래 여백이 너무 길어 보여서). 여백이 없는 환경에서는 0. */}
       <nav
-        className="shrink-0 bg-white border-t border-[#D4E9E2]"
+        className="shrink-0 bg-card border-t border-line"
         style={{ paddingBottom: 'max(0px, calc(env(safe-area-inset-bottom, 0px) - 30px))' }}
       >
         <div className="max-w-lg mx-auto grid grid-cols-2">
           {([
             { key: 'schedule', label: '스케줄', Icon: CalendarDays },
-            { key: 'inventory', label: '재고', Icon: Package },
+            { key: 'settings', label: '설정', Icon: SettingsIcon },
           ] as const).map(({ key, label, Icon }) => (
             <button
               key={key}
@@ -1268,7 +1294,7 @@ export default function App() {
               aria-current={tab === key ? 'page' : undefined}
               className={
                 'flex flex-col items-center justify-center gap-0.5 h-14 text-[11px] font-bold transition-colors ' +
-                (tab === key ? 'text-[#00704A]' : 'text-[#8C9A93]')
+                (tab === key ? 'text-accent' : 'text-muted')
               }
             >
               <Icon className="w-[22px] h-[22px]" strokeWidth={tab === key ? 2.4 : 2} />

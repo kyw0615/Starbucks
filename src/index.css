@@ -1,5 +1,33 @@
 @import "tailwindcss";
 
+/* 기본(스타벅스) 테마 색. 다른 테마를 고르면 settings.ts의 applyTheme이 같은 이름으로 덮어쓴다.
+   인라인 스타일에서도 쓰므로 static으로 전부 내보낸다. */
+@theme static {
+  --color-main: #00704A;
+  --color-on-main: #FFFFFF;
+  --color-main-2: #006241;
+  --color-main-3: #1E3932;
+  --color-accent: #00704A;
+  --color-ink: #1E3932;
+  --color-sub: #66766F;
+  --color-muted: #8C9A93;
+  --color-faint: #BEBEB9;
+  --color-line: #D4E9E2;
+  --color-card: #FFFFFF;
+  --color-page: #F7F5EF;
+  --color-page-2: #EDEAE1;
+  --color-page-3: #EEF4F1;
+  --color-today: #E8F4EF;
+  --color-rest: #EFEFEA;
+  --color-off: #C9D6D0;
+  --color-danger: #C8102E;
+  --color-danger-bg: #FDF2F3;
+  --color-danger-line: #F0D2D7;
+  --color-warn-bg: #FFF8E8;
+  --color-warn-line: #E8D9A8;
+  --color-warn-ink: #7A4A1A;
+}
+
 /* iOS Safari는 입력 요소의 글자 크기가 16px 미만이면 포커스 시 자동으로 확대한다.
    16px 이상으로 고정해 확대를 막는다 (maximum-scale로 막으면 확대 자체가 불가해 접근성이 떨어짐) */
 input,
@@ -18,16 +46,16 @@ html {
 html,
 body {
   overscroll-behavior: none;
-  background-color: #f7f5ef; /* 바운스로 드러나는 영역이 페이지 배경과 이어지도록 */
+  background-color: var(--color-page); /* 바운스로 드러나는 영역이 페이지 배경과 이어지도록 */
 }
 
 body {
   font-family: "Pretendard", "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-/* 상단 바 배경색 (다크모드에서도 같은 색을 쓴다) */
+/* 상단 바 배경색 (테마를 따른다) */
 :root {
-  --header-bg: #00704a;
+  --header-bg: var(--color-main);
 }
 
 /* iOS 홈 화면 앱 상단 블러 제거.

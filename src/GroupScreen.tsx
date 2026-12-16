@@ -10,7 +10,7 @@ import {
 
 type Props = {
   membership: Membership | null;
-  /** 새로 가입/생성했을 때 — 달력 화면으로 돌아간다 */
+  /** 새로 가입/생성했을 때 — 설정 화면으로 돌아간다 */
   onJoined: (m: Membership) => void;
   /** 코드 재발급 등 가입 정보만 바뀌었을 때 — 화면은 그대로 둔다 */
   onMembershipChange: (m: Membership) => void;
@@ -18,16 +18,16 @@ type Props = {
   onBack: () => void;
 };
 
-const card = 'bg-white rounded-2xl border border-[#D4E9E2] shadow-sm p-5';
+const card = 'bg-card rounded-2xl border border-line shadow-sm p-5';
 const field =
-  'w-full p-3 bg-[#F7F5EF] border border-[#D4E9E2] rounded-xl text-base text-[#1E3932] ' +
-  'placeholder:text-[#8C9A93] focus:outline-none focus:ring-2 focus:ring-[#00704A] focus:border-transparent';
+  'w-full p-3 bg-page border border-line rounded-xl text-base text-ink ' +
+  'placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent';
 const primaryBtn =
-  'w-full flex items-center justify-center gap-2 bg-[#00704A] hover:bg-[#006241] active:bg-[#1E3932] ' +
-  'disabled:bg-[#C9D6D0] disabled:cursor-not-allowed text-white font-bold py-3 rounded-full transition-colors';
+  'w-full flex items-center justify-center gap-2 bg-main hover:bg-main-2 active:bg-main-3 ' +
+  'disabled:bg-off disabled:cursor-not-allowed text-on-main font-bold py-3 rounded-full transition-colors';
 const ghostBtn =
-  'w-full flex items-center justify-center gap-2 bg-white hover:bg-[#F7F5EF] disabled:opacity-45 ' +
-  'disabled:cursor-not-allowed text-[#00704A] font-bold py-3 rounded-full border-2 border-[#00704A] transition-colors';
+  'w-full flex items-center justify-center gap-2 bg-card hover:bg-page disabled:opacity-45 ' +
+  'disabled:cursor-not-allowed text-accent font-bold py-3 rounded-full border-2 border-accent transition-colors';
 
 // 왼쪽 가장자리에서 시작해야 뒤로가기로 인정하는 폭
 const EDGE_ZONE = 30;
@@ -309,7 +309,7 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
   return (
     <div
       ref={rootRef}
-      className="h-[100dvh] flex flex-col bg-[#F7F5EF] overflow-hidden"
+      className="h-[100dvh] flex flex-col bg-page overflow-hidden"
       style={{
         transform: dragX ? `translateX(${dragX}px)` : undefined,
         transition: dragging ? 'none' : 'transform .2s ease-out',
@@ -318,12 +318,12 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
         willChange: dragging || closing ? 'transform' : undefined,
       }}
     >
-      <header className="bg-[#00704A] text-white shrink-0 z-10">
+      <header className="bg-main text-on-main shrink-0 z-10">
         <div className="max-w-lg mx-auto px-4 py-2.5 flex items-center gap-2">
           <button
             onClick={onBack}
-            aria-label="달력으로 돌아가기"
-            className="-ml-1 p-1 rounded-full hover:bg-white/15 transition-colors"
+            aria-label="설정으로 돌아가기"
+            className="-ml-1 p-1 rounded-full hover:bg-on-main/15 transition-colors"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
@@ -331,25 +331,25 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto bg-[#F7F5EF]" style={{ overscrollBehavior: 'contain' }}>
+      <main className="flex-1 overflow-y-auto bg-page" style={{ overscrollBehavior: 'contain' }}>
         <div className="max-w-lg mx-auto px-4 py-4 space-y-4 pb-12">
 
           {!isFirebaseConfigured && (
             <section className={card}>
-              <h2 className="font-bold text-[#1E3932] mb-2">공유 기능이 아직 꺼져 있습니다</h2>
-              <p className="text-[13px] text-[#66766F] leading-relaxed">
+              <h2 className="font-bold text-ink mb-2">공유 기능이 아직 꺼져 있습니다</h2>
+              <p className="text-[13px] text-sub leading-relaxed">
                 Firebase 설정이 비어 있어 그룹 기능을 쓸 수 없습니다.
-                저장소의 <code className="font-mono text-[12px] bg-[#F7F5EF] px-1 rounded">src/firebaseConfig.ts</code> 에
+                저장소의 <code className="font-mono text-[12px] bg-page px-1 rounded">src/firebaseConfig.ts</code> 에
                 프로젝트 값을 넣고 다시 배포하면 켜집니다. 자세한 절차는 README를 참고하세요.
               </p>
-              <p className="text-[13px] text-[#66766F] leading-relaxed mt-2">
+              <p className="text-[13px] text-sub leading-relaxed mt-2">
                 설정 전까지는 지금처럼 이 기기에만 스케줄이 저장됩니다.
               </p>
             </section>
           )}
 
           {error && (
-            <div className="bg-[#FDF2F3] border border-[#F0D2D7] text-[#C8102E] text-[13px] rounded-xl px-4 py-3">
+            <div className="bg-danger-bg border border-danger-line text-danger text-[13px] rounded-xl px-4 py-3">
               {error}
             </div>
           )}
@@ -358,26 +358,26 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
             <>
               {/* 현재 그룹 */}
               <section className={card}>
-                <h2 className="font-bold text-[#1E3932] mb-1 flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[#00704A]" />
+                <h2 className="font-bold text-ink mb-1 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-accent" />
                   {membership.groupName}
                 </h2>
-                <p className="text-[12px] text-[#8C9A93] mb-3">
+                <p className="text-[12px] text-muted mb-3">
                   아래 초대 코드를 받은 사람은 같은 스케줄을 함께 보고 수정할 수 있습니다.
                 </p>
 
-                <div className="bg-[#F7F5EF] border border-[#D4E9E2] rounded-xl px-3 py-2.5 mb-2.5">
-                  <div className="text-[10px] font-bold text-[#8C9A93] tracking-wider mb-1">초대 코드</div>
-                  <div className="font-mono text-[15px] font-bold text-[#1E3932] break-all tracking-wide">
+                <div className="bg-page border border-line rounded-xl px-3 py-2.5 mb-2.5">
+                  <div className="text-[10px] font-bold text-muted tracking-wider mb-1">초대 코드</div>
+                  <div className="font-mono text-[15px] font-bold text-ink break-all tracking-wide">
                     {invite}
                   </div>
                 </div>
 
                 {rotatedNote && (
-                  <div className="mb-2.5 bg-[#FFF8E8] border border-[#E8D9A8] rounded-xl px-3 py-2.5">
+                  <div className="mb-2.5 bg-warn-bg border border-warn-line rounded-xl px-3 py-2.5">
                     <div className="flex items-start gap-2">
-                      <ShieldAlert className="w-4 h-4 text-[#8A6A24] shrink-0 mt-0.5" />
-                      <p className="text-[12px] text-[#5C4715] leading-relaxed">
+                      <ShieldAlert className="w-4 h-4 text-warn-ink shrink-0 mt-0.5" />
+                      <p className="text-[12px] text-warn-ink leading-relaxed">
                         <b className="font-bold">새 초대 코드가 발급되었습니다.</b>{' '}
                         {rotatedNote.reason === 'removed'
                           ? `"${rotatedNote.who}" 님은 예전 코드로 다시 들어올 수 없습니다.`
@@ -407,7 +407,7 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
                 <button
                   onClick={handleRotate}
                   disabled={busy === 'rotate'}
-                  className="mt-2 w-full flex items-center justify-center gap-1.5 text-[12px] font-semibold text-[#66766F] hover:text-[#1E3932] disabled:opacity-45 py-1.5"
+                  className="mt-2 w-full flex items-center justify-center gap-1.5 text-[12px] font-semibold text-sub hover:text-ink disabled:opacity-45 py-1.5"
                 >
                   <KeyRound className="w-3.5 h-3.5" />
                   {busy === 'rotate' ? '발급 중…' : '초대 코드 새로 발급'}
@@ -417,32 +417,32 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
               {/* 멤버 */}
               <section className={card}>
                 <div className="flex items-center justify-between mb-1">
-                  <h2 className="font-bold text-[#1E3932]">멤버</h2>
-                  <span className="text-xs text-[#8C9A93] tabular-nums">{members.length}명</span>
+                  <h2 className="font-bold text-ink">멤버</h2>
+                  <span className="text-xs text-muted tabular-nums">{members.length}명</span>
                 </div>
-                <p className="text-[11px] text-[#8C9A93] mb-3 leading-relaxed">
+                <p className="text-[11px] text-muted mb-3 leading-relaxed">
                   내보내면 초대 코드가 자동으로 새로 발급됩니다. 멤버는 코드를 알고 있기 때문에,
                   코드를 바꾸지 않으면 내보낸 사람이 다시 들어올 수 있습니다.
                 </p>
 
                 {members.length === 0 ? (
-                  <p className="text-[13px] text-[#8C9A93]">멤버를 불러오는 중입니다…</p>
+                  <p className="text-[13px] text-muted">멤버를 불러오는 중입니다…</p>
                 ) : (
-                  <ul className="divide-y divide-[#EDEAE1]">
+                  <ul className="divide-y divide-page-2">
                     {members.map(m => {
                       const isMe = m.uid === myUid;
                       return (
                         <li key={m.uid} className="flex items-center justify-between py-2.5">
-                          <span className="text-[14px] text-[#1E3932] font-medium">
+                          <span className="text-[14px] text-ink font-medium">
                             {m.name}
-                            {isMe && <span className="ml-1.5 text-[11px] text-[#00704A] font-bold">나</span>}
+                            {isMe && <span className="ml-1.5 text-[11px] text-accent font-bold">나</span>}
                           </span>
                           {!isMe && (
                             <button
                               onClick={() => handleRemove(m)}
                               disabled={busy === 'remove:' + m.uid}
                               aria-label={`${m.name} 내보내기`}
-                              className="flex items-center gap-1 text-[12px] font-semibold text-[#C8102E] hover:text-[#9B0C23] disabled:opacity-40"
+                              className="flex items-center gap-1 text-[12px] font-semibold text-danger hover:text-danger disabled:opacity-40"
                             >
                               <UserMinus className="w-3.5 h-3.5" /> 내보내기
                             </button>
@@ -456,14 +456,14 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
 
               {/* 위젯용 읽기 전용 주소 */}
               <section className={card}>
-                <h2 className="font-bold text-[#1E3932] mb-1">위젯용 주소</h2>
-                <p className="text-[12px] text-[#8C9A93] mb-3 leading-relaxed">
+                <h2 className="font-bold text-ink mb-1">위젯용 주소</h2>
+                <p className="text-[12px] text-muted mb-3 leading-relaxed">
                   위젯이 근무표를 자동으로 읽는 주소입니다. 읽기만 되고 수정은 할 수 없습니다.
                   주소를 아는 사람은 누구나 이 그룹의 근무표를 볼 수 있습니다.
                 </p>
                 {feedId ? (
                   <>
-                    <div className="bg-[#F7F5EF] border border-[#D4E9E2] rounded-xl px-3 py-2.5 mb-2.5 font-mono text-[12px] text-[#1E3932] break-all select-all">
+                    <div className="bg-page border border-line rounded-xl px-3 py-2.5 mb-2.5 font-mono text-[12px] text-ink break-all select-all">
                       {feedUrl(feedId)}
                     </div>
                     <button onClick={handleCopyFeed} className={ghostBtn + ' text-sm py-2.5'}>
@@ -472,7 +472,7 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
                     <button
                       onClick={handleDeleteFeed}
                       disabled={busy === 'feed'}
-                      className="mt-2 w-full text-[12px] font-semibold text-[#C8102E] disabled:opacity-45 py-1.5"
+                      className="mt-2 w-full text-[12px] font-semibold text-danger disabled:opacity-45 py-1.5"
                     >
                       {busy === 'feed' ? '없애는 중…' : '주소 없애기'}
                     </button>
@@ -486,14 +486,14 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
 
               {/* 탈퇴 */}
               <section className={card}>
-                <h2 className="font-bold text-[#1E3932] mb-1">그룹 탈퇴</h2>
-                <p className="text-[12px] text-[#8C9A93] mb-3">
+                <h2 className="font-bold text-ink mb-1">그룹 탈퇴</h2>
+                <p className="text-[12px] text-muted mb-3">
                   나가면 동기화가 멈춥니다. 이 기기에 저장된 스케줄은 그대로 남습니다.
                 </p>
                 <button
                   onClick={handleLeave}
                   disabled={busy === 'leave'}
-                  className="w-full flex items-center justify-center gap-2 bg-white hover:bg-[#FDF2F3] disabled:opacity-45 text-[#C8102E] font-bold py-3 rounded-full border-2 border-[#F0D2D7] transition-colors"
+                  className="w-full flex items-center justify-center gap-2 bg-card hover:bg-danger-bg disabled:opacity-45 text-danger font-bold py-3 rounded-full border-2 border-danger-line transition-colors"
                 >
                   <LogOut className="w-4 h-4" /> {busy === 'leave' ? '나가는 중…' : '그룹 나가기'}
                 </button>
@@ -503,8 +503,8 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
             <>
               {/* 그룹 생성 */}
               <section className={card}>
-                <h2 className="font-bold text-[#1E3932] mb-1">그룹 만들기</h2>
-                <p className="text-[12px] text-[#8C9A93] mb-3">
+                <h2 className="font-bold text-ink mb-1">그룹 만들기</h2>
+                <p className="text-[12px] text-muted mb-3">
                   만들면 초대 코드가 생성됩니다. 그 코드를 받은 사람만 들어올 수 있습니다.
                 </p>
                 <div className="space-y-2">
@@ -534,8 +534,8 @@ export default function GroupScreen({ membership, onJoined, onMembershipChange, 
 
               {/* 그룹 입장 */}
               <section className={card}>
-                <h2 className="font-bold text-[#1E3932] mb-1">그룹 들어가기</h2>
-                <p className="text-[12px] text-[#8C9A93] mb-3">
+                <h2 className="font-bold text-ink mb-1">그룹 들어가기</h2>
+                <p className="text-[12px] text-muted mb-3">
                   친구에게 받은 초대 코드를 붙여넣으세요.
                 </p>
                 <div className="space-y-2">
