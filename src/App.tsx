@@ -57,9 +57,22 @@ function formatHours(mins: number): string {
   return `${h}h ${m}m`;
 }
 
+// 근무표에는 연도가 없으므로 오늘과 가장 가까운 해로 본다.
+// 적힌 순서로 연도를 넘기면, 연말연시 근무표를 다시 넣을 때마다 한 해씩 밀린다.
+// 없는 날짜(2/30 등)는 null
+function nearestKey(month: number, day: number): string | null {
+  const now = Date.now();
+  const thisYear = new Date().getFullYear();
+  const dates = [thisYear - 1, thisYear, thisYear + 1]
+    .map(y => new Date(y, month - 1, day))
+    .filter(d => d.getMonth() === month - 1 && d.getDate() === day)
+    .sort((a, b) => Math.abs(a.getTime() - now) - Math.abs(b.getTime() - now));
+  return dates.length > 0 ? dateKey(dates[0]) : null;
+}
+
 // 토큰 단위 파서 — 줄바꿈/탭/공백 구분 모두 처리
 // 헤더(출근/퇴근/근태코드) → 날짜 → 시간(0~2개) → 코드 순서로 등장
-// 날짜 키는 YYYY-MM-DD (연도는 오늘 기준, 12→1 월 감소 시 다음 해로 롤오버)
+// 날짜 키는 YYYY-MM-DD (연도는 nearestKey가 정한다)
 function parseSchedule(text: string): Schedule {
   const tokens = text.split(/\s+/).filter(Boolean);
 
@@ -69,8 +82,6 @@ function parseSchedule(text: string): Schedule {
 
   const map: Schedule = {};
   let current: { key: string; start: string; end: string; code: string } | null = null;
-  let year = new Date().getFullYear();
-  let lastMonth: number | null = null;
 
   const flush = () => {
     if (!current) return;
@@ -92,15 +103,8 @@ function parseSchedule(text: string): Schedule {
     const dateMatch = tok.match(dateRe);
     if (dateMatch) {
       flush();
-      const mm = parseInt(dateMatch[1]);
-      const dd = parseInt(dateMatch[2]);
-      // 월이 연말→연초로 되감길 때(예: 12→1)만 다음 해로 롤오버.
-      // 7→6 같은 작은 되감김은 "이미 지난 날짜의 중복/수정 입력"으로 보고 연도를 올리지 않는다
-      // → 같은 날짜가 다시 나오면 아래쪽(나중) 값이 그대로 덮어쓴다.
-      if (lastMonth != null && mm < lastMonth && lastMonth >= 11 && mm <= 2) year++;
-      lastMonth = mm;
-      const key = `${year}-${pad2(mm)}-${pad2(dd)}`;
-      current = { key, start: '', end: '', code: '' };
+      const key = nearestKey(parseInt(dateMatch[1]), parseInt(dateMatch[2]));
+      current = key ? { key, start: '', end: '', code: '' } : null;
       continue;
     }
     if (!current) continue;
